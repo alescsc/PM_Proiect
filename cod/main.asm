@@ -1,5 +1,5 @@
 ; Proiect PM - microsistem cu 8086
-; Fizadean Alexandru, UPT Calculatoare, anul 3
+; Fizadean Alexandru, UPT AC, anul 3
 
 .model small
 .stack 100h
@@ -41,6 +41,9 @@ tab_taste db '1','2','3'
           db '*','0','#'
 
 .code
+; program principal: initializeaza DS, 8251 si 8255, apoi scaneaza tastatura in bucla
+; o tasta noua se retine, se asteapta putin (anti-sarituri) si se proceseaza
+; cat timp e tinuta apasata nu se mai proceseaza; la eliberare se sterge tasta_veche
 start:
     mov ax, @data
     mov ds, ax
@@ -65,9 +68,10 @@ liber:
     call intarziere      ; anti-sarituri la eliberare
     mov tasta_veche, 0
     jmp bucla
-    int 21h
 
-; programeaza 8251
+; programeaza 8251: 3 x 00h, reset 40h, mod 4Eh (async, x16, 8 biti, fara paritate,
+; 1 stop), comanda 37h (TxEN, RxE, DTR, RTS, ER); viteza ~9766 baud din BAUD_CLK
+; intrari: - | iesiri: - | pastreaza AX, CX, DX
 init_8251 proc
     push ax
     push cx
@@ -99,7 +103,9 @@ reset_00:
     ret
 init_8251 endp
 
-; programeaza 8255
+; programeaza 8255: control 83h (PA out, PB in, PC sus out, PC jos in), PC = F0h (repaus),
+; apoi stinge LED-urile (FFh) si pune pe 0 segmentele, rangurile, RS si E
+; intrari: - | iesiri: - | modifica AL, DX
 init_8255 proc
     mov dx, PPI_CTRL
     mov al, 83h          ; mod 0, PA out, PB in, PC sus out, PC jos in
@@ -122,7 +128,9 @@ init_8255 proc
     ret
 init_8255 endp
 
-; trimite caracterul din AL pe serial
+; trimite caracterul din AL pe serial: asteapta TxRDY (bit 0 din stare),
+; apoi il scrie la 05D0H; fara 8251 ramane in bucla de asteptare
+; intrari: AL = caracter | iesiri: - | pastreaza AX, DX
 tx_serial proc
     push ax
     push dx
@@ -140,7 +148,9 @@ tx_asteapta:
     ret
 tx_serial endp
 
-; primeste un caracter de pe serial, rezultat in AL
+; primeste un caracter de pe serial: asteapta RxRDY (bit 1 din stare),
+; apoi il citeste de la 05D0H
+; intrari: - | iesiri: AL = caracter | pastreaza DX
 rx_serial proc
     push dx
     mov dx, USART_CTRL
@@ -154,7 +164,9 @@ rx_asteapta:
     ret
 rx_serial endp
 
-; trimite caracterul din AL pe paralel
+; trimite caracterul din AL pe paralel: asteapta BUSY = 0, pune datele pe PA,
+; da impuls STROBE (PC7 = 0, apoi 1) si asteapta ACK sa coboare si sa revina
+; intrari: AL = caracter | iesiri: - | pastreaza AX, DX
 tx_paralel proc
     push ax
     push dx
@@ -195,8 +207,11 @@ tp_ack1:
     ret
 tx_paralel endp
 
-; scaneaza tastatura, codul tastei in AL
-; scaneaza tastatura, codul tastei in AL (0 = nimic apasat)
+; coboara pe rand cate o coloana (PC4-PC6) si citeste randurile (PC0-PC3);
+; un rand pe 0 = tasta apasata; caracterul se ia din tab_taste la indexul
+; rand * 3 + coloana; la final PC = F0h
+; intrari: - | iesiri: AL = caracter ASCII, sau 0 daca nu e nicio tasta
+; pastreaza BX, CX, DX, SI
 scan_tastatura proc
     push bx
     push cx
@@ -246,7 +261,10 @@ scan_iesire:
     ret
 scan_tastatura endp
 
-; AL = nr LED (1-14), AH = 1 aprinde / 0 stinge
+; aprinde/stinge un LED: LED 1-8 pe PORT0, LED 9-14 pe PORT1
+; 74LS273 nu se poate citi, deci starea celorlalte LED-uri e tinuta in led_umbra
+; intrari: AL = LED (1-14), AH = 1 aprinde / 0 stinge | iesiri: -
+; pastreaza toate registrele
 led_onoff proc
     push ax
     push bx
@@ -286,7 +304,10 @@ led_scrie:
     ret
 led_onoff endp
 
-; AL = cifra hexa (0-15), AH = rangul (0-5)
+; afiseaza o cifra hexa pe un rang cu 7 segmente: ia codul din tab_7seg (XLAT),
+; stinge rangurile, scrie segmentele la PORT2 si aprinde rangul la PORT3
+; intrari: AL = cifra (0-15), AH = rang (0-5, DS1 = 0) | iesiri: -
+; pastreaza AX, BX, CX, DX
 afis_hexa proc
     push ax
     push bx
@@ -319,7 +340,8 @@ afis_hexa proc
     ret
 afis_hexa endp
 
-; pauza scurta pentru anti-sarituri
+; pauza scurta (~14 ms) pentru anti-sarituri
+; intrari: - | iesiri: - | pastreaza CX
 intarziere proc
     push cx
     mov cx, 4000
@@ -329,7 +351,8 @@ int_bucla:
     ret
 intarziere endp
 
-; stinge LED-ul aprins acum, daca exista
+; stinge LED-ul aprins acum (led_curent), daca exista
+; intrari: - | iesiri: - | pastreaza AX
 stinge_curent proc
     push ax
     mov al, led_curent
@@ -343,7 +366,10 @@ sc_gata:
     ret
 stinge_curent endp
 
-; AL = tasta apasata (caracter ASCII)
+; cifra: o retine in ultima, o afiseaza pe DS1, aprinde LED-ul ei (0 -> LED 10)
+; si o trimite pe serial; *: trimite pe paralel ultima cifra apasata;
+; #: stinge LED-ul aprins
+; intrari: AL = tasta (ASCII) | iesiri: - | pastreaza AX, BX
 proceseaza_tasta proc
     push ax
     push bx

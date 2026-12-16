@@ -1,17 +1,46 @@
-8251, S1 pe 0 (05D0H-05D2H):
+HARTA DE I/O (spațiu de I/O de 64 KB, adrese pe 16 biți, acces cu IN/OUT prin DX)
+
+Convenții
+- Toate circuitele de I/O sunt pe D0-D7 (banca pară), deci adresele sunt pare (A0 = 0).
+- S1 și S2 = nivelul logic de pe liniile S1 și S2 din schemă.
+- Un XOR compară A9 cu S1 și A8 cu S2; circuitul e selectat când sunt egale.
+- Selecția de I/O cere M/IO = 0.
+
+8251, S1 = 0 (05D0H-05D2H):
 A15-A12 = 0000
 A11 A10 A9 A8 = 0 1 0 1
 A7 A6 A5 A4 = 1 1 0 1
 A3 A2 = 0 0 | A1 = C/D | A0 = 0
+05D0H = date (C/D = 0)
+05D2H = comandă la scriere / stare la citire (C/D = 1)
 
-8251, S1 pe 1 (07D0H-07D2H):
+8251, S1 = 1 (07D0H-07D2H):
 identic, dar A9 = 1  (0 1 1 1)
 
-8255, S2 pe 0 (0A50H-0A56H):
+8255, S2 = 0 (0A50H-0A56H):
 A15-A12 = 0000
 A11 A10 A9 A8 = 1 0 1 0
 A7 A6 A5 A4 = 0 1 0 1
 A3 = 0 | A2 A1 = port | A0 = 0
+0A50H = port A, 0A52H = port B, 0A54H = port C, 0A56H = registrul de comandă
 
-8255, S2 pe 1 (0B50H-0B56H):
+8255, S2 = 1 (0B50H-0B56H):
 identic, dar A8 = 1  (1 0 1 1)
+
+Porturi suplimentare (4 x 74LS273, doar scriere):
+A15-A12 = 0000
+A11 A10 A9 A8 = 1 0 0 0
+A7 A6 A5 A4 = 0 0 0 0
+A3 = 0 | A2 A1 = nr. port | A0 = 0
+0800H = LED-uri 1-8 (aprins = 0)
+0802H = LED-uri 9-14 (aprins = 0)
+0804H = segmente a-dp (aprins = 1) / date LCD
+0806H = ranguri P3_0-P3_5 (rang aprins = 1), RS = P3_6, E = P3_7
+Registrele 74LS273 nu se pot citi, deci programul ține o copie a LED-urilor (led_umbra).
+
+Fără suprapuneri: porturile suplimentare au A9 = 0 (8255 are A9 = 1), iar 8251 are A11 = 0.
+
+Rezumat
+05D0H-05D2H sau 07D0H-07D2H  8251 (S1 = 0 / 1)
+0A50H-0A56H sau 0B50H-0B56H  8255 (S2 = 0 / 1)
+0800H-0806H                  porturi suplimentare
